@@ -1,0 +1,25 @@
+decision_date,policy,real_revenue,real_walked_room_nights,total_allowance
+2017-03-22,Accept every real booking (what the hotel did),297697.07,0.0,882
+2017-03-22,No overbooking,296685.07,0.0,0
+2017-03-22,Genetic algorithm,297521.07,0.0,36
+2017-04-12,Accept every real booking (what the hotel did),375066.55000000005,0.0,882
+2017-04-12,No overbooking,373861.1500000001,0.0,0
+2017-04-12,Genetic algorithm,374676.55000000005,0.0,26
+2017-05-17,Accept every real booking (what the hotel did),400331.4399999999,0.0,882
+2017-05-17,No overbooking,399317.4399999999,0.0,0
+2017-05-17,Genetic algorithm,400331.4399999999,0.0,21
+2017-06-14,Accept every real booking (what the hotel did),376338.39,0.0,882
+2017-06-14,No overbooking,375638.89,0.0,0
+2017-06-14,Genetic algorithm,376000.89,0.0,18
+2017-07-12,Accept every real booking (what the hotel did),387232.5899999999,0.0,882
+2017-07-12,No overbooking,387126.1899999999,0.0,0
+2017-07-12,Genetic algorithm,387232.5899999999,0.0,15
+2017-07-26,Accept every real booking (what the hotel did),406445.91999999987,0.0,882
+2017-07-26,No overbooking,405163.01999999984,0.0,0
+2017-07-26,Genetic algorithm,405441.09999999986,0.0,8
+2017-08-02,Accept every real booking (what the hotel did),428343.67999999993,0.0,882
+2017-08-02,No overbooking,426073.7799999999,0.0,0
+2017-08-02,Genetic algorithm,427059.7799999999,0.0,16
+2017-08-09,Accept every real booking (what the hotel did),421790.30999999994,0.0,882
+2017-08-09,No overbooking,421311.30999999994,0.0,0
+2017-08-09,Genetic algorithm,421591.30999999994,0.0,13
