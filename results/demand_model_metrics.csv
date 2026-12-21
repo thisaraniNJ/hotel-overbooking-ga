@@ -1,0 +1,4 @@
+method,MAE,mean_predicted,actual_mean
+"Seasonal average (weekday, month, k)",6.241236983115964,14.04034560037745,10.628753412192903
+"Poisson gradient boosting (ML), monthly retrain",5.57695411828649,13.487940929089842,10.628753412192903
+Recent level x weekday factor (chosen),4.660598692834105,10.932266635760602,10.628753412192903
