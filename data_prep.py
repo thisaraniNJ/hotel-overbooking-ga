@@ -3,9 +3,9 @@ Step 1 - Data preparation (CM4607 Part A: hotel overbooking with a GA).
 
 What this file does:
   1. Loads the City Hotel bookings (79,330 rows).
-  2. Works out the dates we need (arrival, booking, departure, cancellation).
-  3. Drops columns that give away the answer.
-  4. Estimates the hotel capacity from the busiest nights (226 rooms).
+  2. Works out the dates we need (arrival, booking, departure, cancel).
+  3. Removes columns that give away the answer.
+  4. Estimates the hotel capacity from the busiest night (226 rooms).
   5. Finds which bookings the hotel holds on a given day for the next
      14 nights -> on_the_books(df, T)
 
@@ -20,10 +20,10 @@ import pandas as pd
 
 # Settings
 DATA_DIR = Path(__file__).parent / "data"
-# The file can be called hotels.csv or hotel_bookings.csv, it's the same data.
+# The file may be named hotels.csv or hotel_bookings.csv. Same data.
 DATA_PATH = next((p for p in (DATA_DIR / "hotels.csv", DATA_DIR / "hotel_bookings.csv") if p.exists()),
                  DATA_DIR / "hotels.csv")
-HORIZON = 14  # how many nights we plan ahead each time
+HORIZON = 14  # how many nights we plan ahead
 
 MONTHS = {
     "January": 1, "February": 2, "March": 3, "April": 4, "May": 5, "June": 6,
@@ -31,18 +31,18 @@ MONTHS = {
     "December": 12,
 }
 
-# These columns give away the outcome or only get filled in later, so we don't use them as features.
+# These columns give away the result or are only filled in later, so we don't use them as features.
 LEAKAGE_COLUMNS = [
     "reservation_status",       # the actual outcome
     "reservation_status_date",  # date of the outcome
     "assigned_room_type",       # only set at check-in
     "booking_changes",          # keeps changing until the guest arrives
-    "country",                  # 60.7% of lost bookings are PRT vs 23.1% of stays, so it's probably updated at check-in
+    "country",                  # 60.7% of lost bookings are PRT vs 23.1% of stays, so it is probably updated at check-in
 ]
-# ID columns with hundreds of values, not useful so we drop them.
+# ID columns with hundreds of values. Not useful, so we drop them.
 ID_COLUMNS = ["agent", "company"]
 
-# Things we know on the day of booking (used by the cancellation model).
+# Things we already know on the booking day (used by the cancel model).
 FEATURE_COLUMNS = [
     "lead_time", "arrival_date_week_number", "arrival_month", "arrival_weekday",
     "stays_in_weekend_nights", "stays_in_week_nights", "adults", "children",
@@ -57,8 +57,8 @@ CATEGORICAL_COLUMNS = [
     "deposit_type", "customer_type",
 ]
 
-# Columns with the real outcome. Only used as labels and for the backtest,
-# never as model inputs.
+# Columns with the real result. We only use them as labels and for the
+# backtest, never as model inputs.
 LABEL_COLUMNS = ["is_canceled", "outcome", "cancel_date"]
 
 
@@ -68,7 +68,7 @@ def load_bookings(path=DATA_PATH, hotel="City Hotel"):
     raw = pd.read_csv(path)
     df = raw[raw["hotel"] == hotel].copy()
 
-    # work out the dates
+    # make the date columns
     df["arrival_month"] = df["arrival_date_month"].map(MONTHS)
     df["arrival_date"] = pd.to_datetime(pd.DataFrame({
         "year": df["arrival_date_year"],
@@ -80,19 +80,19 @@ def load_bookings(path=DATA_PATH, hotel="City Hotel"):
     df["booking_date"] = df["arrival_date"] - pd.to_timedelta(df["lead_time"], unit="D")
     df["departure_date"] = df["arrival_date"] + pd.to_timedelta(df["stay_nights"], unit="D")
 
-    # real outcome (labels), taken before we drop the leaky columns
+    # real result (the labels). We take it before dropping the leaky columns
     status = df["reservation_status"]
     df["outcome"] = status.map({"Check-Out": "stayed", "Canceled": "cancelled",
                                 "No-Show": "no_show"})
     status_date = pd.to_datetime(df["reservation_status_date"])
-    # the room is freed from this date. No-shows never free it early.
+    # the room is free from this date. A no-show never frees it early.
     df["cancel_date"] = status_date.where(df["outcome"] == "cancelled")
 
-    # small clean-ups
+    # small fixes
     df["children"] = df["children"].fillna(0).astype(int)
-    df = df[df["stay_nights"] > 0]  # 0-night stays don't use a room
+    df = df[df["stay_nights"] > 0]  # 0-night stays don't use a room, so remove them
 
-    # drop leaky and ID columns
+    # drop the leaky and ID columns
     df = df.drop(columns=LEAKAGE_COLUMNS + ID_COLUMNS + ["hotel", "arrival_date_month"])
     for col in CATEGORICAL_COLUMNS:
         df[col] = df[col].astype("category")
@@ -102,9 +102,9 @@ def load_bookings(path=DATA_PATH, hotel="City Hotel"):
     return df
 
 
-# 2. Helpers: split bookings into nights
+# 2. Helpers: turn bookings into nights
 def explode_nights(bookings):
-    """One row per booking per night, so a 3-night stay gives 3 rows."""
+    """One row for each night of each booking, so a 3-night stay gives 3 rows."""
     rep = bookings.loc[bookings.index.repeat(bookings["stay_nights"])].copy()
     offset = rep.groupby(level=0).cumcount()
     rep["night"] = rep["arrival_date"] + pd.to_timedelta(offset, unit="D")
@@ -112,7 +112,7 @@ def explode_nights(bookings):
 
 
 def occupancy_by_night(df):
-    """Rooms occupied each night (only guests who stayed)."""
+    """Rooms used each night (only guests who really stayed)."""
     stayed = df[df["outcome"] == "stayed"]
     return explode_nights(stayed).groupby("night").size()
 
@@ -128,9 +128,9 @@ def on_the_books(df, T, horizon=HORIZON):
     Bookings held on day T that cover any of the nights T+1 ... T+horizon.
 
     The `in_house` column splits them in two:
-      * True : guests already here and staying past T, so they are certain.
-      * False: future arrivals booked by T and not cancelled yet. They can
-               still cancel or not show up.
+      * True : guests already in the hotel and staying past T, so they are sure.
+      * False: future guests who booked by T and have not cancelled yet. They
+               can still cancel or not show up.
     """
     T = pd.Timestamp(T)
     first_night = T + pd.Timedelta(days=1)
@@ -166,9 +166,9 @@ def nightly_counts(held, T, horizon=HORIZON):
 
 def held_days_before(df, days_before=HORIZON):
     """
-    For every night, how many room-nights were held `days_before` days earlier,
-    and what share of those were later lost (cancelled or no-show).
-    Used for the Step 1 check and the report numbers.
+    For each night, count the room-nights held `days_before` days earlier,
+    and the share of those that were lost later (cancel or no-show).
+    Used for the Step 1 check and the numbers in the report.
     """
     nights = explode_nights(df)
     snap = nights["night"] - pd.Timedelta(days=days_before)
@@ -202,8 +202,8 @@ if __name__ == "__main__":
           f"(95th percentile of occupancy: {occ.quantile(0.95):.0f})")
 
     snap = held_days_before(df)
-    # skip the first 14 nights (snapshot is before the data starts) and the
-    # nights after the last arrival date (only partly covered)
+    # skip the first 14 nights (the snapshot would be before the data starts)
+    # and the nights after the last arrival date (only partly covered)
     first_ok = df["arrival_date"].min() + pd.Timedelta(days=HORIZON)
     snap = snap[(snap.index >= first_ok) & (snap.index <= df["arrival_date"].max())]
     print(f"Room-nights held 14 days before a night: {snap['held'].mean():.1f} on average")
