@@ -9,7 +9,7 @@ for each of the next 14 nights.
 * A Monte Carlo simulator plays out 200 possible futures for any policy.
 * A genetic algorithm (binary GA, real-coded GA and NSGA-II, via pymoo)
   searches for the policy with the highest expected revenue while keeping the
-  chance of walking a guest on any night at or below 5%.
+  chance of walking a guest at or below 5% on each night.
 
 ## 1. Get the data
 
@@ -41,7 +41,6 @@ hotel_overbooking/
   simulator.py                <- Monte Carlo simulator (the GA's fitness function)
   optimise.py                 <- the three GAs (pymoo) and baselines
   experiments.py              <- experiments E1-E7 for the report
-  app.py                      <- Streamlit demo for the viva
   results/                    <- all tables and figures
 ```
 
@@ -55,8 +54,6 @@ hotel_overbooking/
    put it elsewhere, change `PROJECT_DIR` in that cell.
 4. Run the notebooks in order: 01 (creates `data/city_hotel_clean.csv`), 02, 03, 04.
    Notebook 04 installs `pymoo` in Colab by itself.
-
-The Streamlit demo (`app.py`) is meant for a local machine.
 
 ## 4. Run on a local machine
 
@@ -77,9 +74,8 @@ pip install -r requirements.txt
 | Demand forecast | `python demand_model.py` | seconds |
 | Simulator checks | `python simulator.py` | ~20 s |
 | One run of each GA | `python optimise.py` | ~30 s |
-| All experiments E1-E7 | `python experiments.py` | 15-30 min |
-| Quick experiments | `python experiments.py --quick` | ~6 min |
-| Demo for the viva | `streamlit run app.py` | - |
+| All experiments E1-E7 | `python experiments.py` | 15 min to over an hour, depending on the computer |
+| Quick check of the experiments (saved in `results/quick/`) | `python experiments.py --quick` | ~6 min |
 
 The first run builds `data/snapshots.pkl` (a cached table) and compiles the
 simulator with numba, so it takes a little longer.
@@ -97,7 +93,7 @@ Everything is saved in `results/`:
 | `e2_final_fitness.csv`, `fig_e2_convergence.png` | Binary vs real-coded GA (30 runs) |
 | `e3_baselines.csv`, `fig_e3_baselines.png` | GA vs baselines |
 | `e4_*.csv`, `fig_e4_pareto.png` | NSGA-II Pareto front and hypervolume |
-| `e5_backtest.csv` | Replay on real 2017 outcomes |
+| `e5_backtest.csv`, `e5_calibration.csv` | Replay on real 2017 outcomes; lost bookings expected vs actual |
 | `e6_sensitivity.csv` | Sensitivity to the assumptions |
 | `e7_adaptive.csv`, `fig_e7_adaptive.png` | Daily re-planning (adaptive system) |
 | `summary.txt` | All key numbers in one place |
