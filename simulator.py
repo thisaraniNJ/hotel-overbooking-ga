@@ -17,9 +17,11 @@ How one future (scenario) is played out:
   4. Lost bookings free their rooms on their cancellation day, so later
      requests can take them. A no-show or arrival-day loss frees nothing in
      time to resell - the room just stays empty. This is why overbooking pays.
-  5. On each night: guests who arrive; walked = max(0, guests - capacity).
+  5. On each night: guests staying that night (everyone who turned up);
+     walked = max(0, guests - capacity).
   6. Revenue = nightly rates of guests who stay - (1 + walk cost) x walked
-     (a walked guest pays nothing and the hotel pays compensation).
+     x the night's mean rate (a walked guest pays nothing and the hotel pays
+     compensation).
 
 Speed: all random numbers are drawn once per decision date ("common random
 numbers"), and every policy is scored on the same futures by a numba kernel.
@@ -73,7 +75,8 @@ def _window_index(arrival, nights, T, horizon):
 
 
 def build_state(df, T, cancel_model, demand_model, horizon=dp.HORIZON):
-    """Everything the simulator needs on date T. Outcomes are NOT used here."""
+    """Everything the simulator needs on date T. No future outcomes are used: only what
+    was known on T (who had already arrived, and which bookings were already cancelled)."""
     T = pd.Timestamp(T)
     held = dp.on_the_books(df, T)
     inh = held[held["in_house"]]
@@ -263,7 +266,8 @@ def evaluate(policy, scen, cap=CAPACITY, walk_cost=WALK_COST):
                              scen.base_adr, scen.ptr, scen.rday, scen.rfirst, scen.rlast,
                              scen.radr, scen.rlost, scen.rcday)
     return {"mean_revenue": revenue.mean(), "std_revenue": revenue.std(),
-            "mean_walks": walks.sum(axis=1).mean(), "p_walk": (walks > 0).mean(axis=0)}
+            "mean_walks": walks.sum(axis=1).mean(), "p_walk": (walks > 0).mean(axis=0),
+            "p_any_walk": (walks.sum(axis=1) > 0).mean()}   # walk on at least one of the nights
 
 
 def fitness(policy, scen, cap=CAPACITY, walk_cost=WALK_COST, risk_cap=RISK_CAP):
