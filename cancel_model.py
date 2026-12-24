@@ -1,22 +1,24 @@
 """
 Step 2 - Cancellation model (CM4607 Part A).
 
-This model guesses how likely it is that a booking we still hold on day T
-gets lost (cancelled or no-show) before the guest arrives.
+Question this model answers:
+    "On decision date T, what is the chance that a booking the hotel still
+     holds will be LOST (cancelled or no-show) before the guest arrives?"
 
-Why snapshots? About 41.7% of bookings cancel at some point, but most cancel
-a long time before arrival. Close to arrival only a few get lost. So I take a
-snapshot every week: all bookings held on that day, with label 1 if the
-booking was lost later.
+Why snapshots: 41.7% of bookings are lost (cancelled or no-show), but most
+cancel long before arrival. Of the bookings still held a few days before
+arrival, only a small share is lost. So the model is trained on weekly
+"snapshots": every booking held on a decision date T, labelled 1 if it was
+later lost.
 
-What I did:
-  * split by time (train on the past, test on the future), not random
-  * random forest, it had the best score of the three models
-  * last 26 weeks get 3x weight because cancellations went down over time
-  * Platt recalibration on the last 8 weeks so the probabilities match
-  * only use snapshots where we already know the result at the cutoff
+Main ideas:
+  * time split (train on the past, test on the future) - never a random split
+  * random forest: best of three models compared
+  * recent weeks get 3x weight (cancellations fell from 2015 to 2017)
+  * Platt recalibration on the latest 8 weeks, so probabilities are honest
+  * only snapshots whose outcome is already known by the cutoff are used
 
-Run:  python cancel_model.py   -> prints a table, saves a figure in results/
+Run:  python cancel_model.py   -> metrics table + ROC/reliability and feature-importance figures in results/
 """
 
 from pathlib import Path
@@ -40,7 +42,7 @@ SNAPSHOT_CACHE = ROOT / "data" / "snapshots.pkl"
 EXTRA_FEATURES = ["days_to_arrival", "days_held"]
 MODEL_FEATURES = dp.FEATURE_COLUMNS + EXTRA_FEATURES
 NUMERIC_FEATURES = [c for c in MODEL_FEATURES if c not in dp.CATEGORICAL_COLUMNS]
-LABEL_DELAY = pd.Timedelta(days=dp.HORIZON + 1)  # result is only known after the last arrival
+LABEL_DELAY = pd.Timedelta(days=dp.HORIZON + 1)  # outcome known after the last arrival
 TEST_START = pd.Timestamp("2017-01-01")
 
 
@@ -48,7 +50,7 @@ TEST_START = pd.Timestamp("2017-01-01")
 # Snapshots
 # --------------------------------------------------------------------------
 def add_snapshot_features(held, T):
-    """Add the two features that depend on date T."""
+    """Add the two decision-date features to bookings held on date T."""
     held = held.copy()
     held["T"] = pd.Timestamp(T)
     held["days_to_arrival"] = (held["arrival_date"] - held["T"]).dt.days
@@ -57,11 +59,11 @@ def add_snapshot_features(held, T):
 
 
 def build_snapshots(df, start="2015-07-15", end="2017-08-16", freq="7D"):
-    """One row per booking held on each date T."""
+    """One row per (decision date T, future booking held at T)."""
     parts = []
     for T in pd.date_range(start, end, freq=freq):
         held = dp.on_the_books(df, T)
-        held = held[~held["in_house"]]          # guests already in the hotel can't cancel
+        held = held[~held["in_house"]]          # in-house guests cannot cancel
         parts.append(add_snapshot_features(held, T))
     snaps = pd.concat(parts, ignore_index=True)
     snaps["lost"] = (snaps["outcome"] != "stayed").astype(int)
@@ -69,9 +71,12 @@ def build_snapshots(df, start="2015-07-15", end="2017-08-16", freq="7D"):
 
 
 def load_snapshots(df=None):
-    """Build the snapshots once and save them so it is faster next time."""
+    """Build the snapshots once and cache them (takes a few seconds)."""
     if SNAPSHOT_CACHE.exists():
-        return pd.read_pickle(SNAPSHOT_CACHE)
+        try:
+            return pd.read_pickle(SNAPSHOT_CACHE)
+        except Exception:                  # e.g. a cache written by another pandas version
+            print("Snapshot cache could not be read - rebuilding it")
     df = dp.load_bookings() if df is None else df
     snaps = build_snapshots(df)
     snaps.to_pickle(SNAPSHOT_CACHE)
@@ -82,7 +87,7 @@ def load_snapshots(df=None):
 # Model
 # --------------------------------------------------------------------------
 def make_model(kind="hgb"):
-    """The three models used in the report."""
+    """The three models compared in the report."""
     if kind == "hgb":
         return HistGradientBoostingClassifier(categorical_features="from_dtype",
                                               random_state=0)
@@ -104,7 +109,7 @@ def _logit(p):
 
 
 class CancelModel:
-    """Random forest + weight on recent weeks + Platt recalibration."""
+    """Random forest (best AUC in the comparison) + recency weighting + Platt recalibration."""
 
     def __init__(self, kind="rf", recency_weeks=26, recency_weight=3.0, calib_weeks=8):
         self.kind = kind
@@ -113,7 +118,7 @@ class CancelModel:
         self.calib_weeks = calib_weeks
 
     def fit(self, snaps, cutoff):
-        """Train with only the data we had on `cutoff` (no peeking at the future)."""
+        """Train using only what was known on `cutoff` (no peeking at the future)."""
         cutoff = pd.Timestamp(cutoff)
         known = snaps[snaps["T"] <= cutoff - LABEL_DELAY]
         cal_start = known["T"].max() - pd.Timedelta(weeks=self.calib_weeks)
@@ -126,7 +131,7 @@ class CancelModel:
         model = make_model(self.kind)
         if self.kind == "hgb":
             fit_args = {"sample_weight": weights}
-        else:  # in a pipeline the weight goes to the last step
+        else:  # a pipeline: the weight goes to its last step
             fit_args = {f"{model.steps[-1][0]}__sample_weight": weights}
         self.model = model.fit(train[MODEL_FEATURES], train["lost"], **fit_args)
         raw = self.model.predict_proba(calib[MODEL_FEATURES])[:, 1]
@@ -138,12 +143,12 @@ class CancelModel:
         return self.model.predict_proba(X[MODEL_FEATURES])[:, 1]
 
     def predict(self, X):
-        """Calibrated chance that each booking is lost."""
+        """Calibrated probability that each held booking is lost."""
         return self.platt.predict_proba(_logit(self.predict_raw(X)))[:, 1]
 
 
 def train_for_date(T, df=None, snaps=None):
-    """Model we would use on date T."""
+    """Convenience: the model the system would use on decision date T."""
     snaps = load_snapshots(df) if snaps is None else snaps
     return CancelModel().fit(snaps, T)
 
@@ -152,7 +157,7 @@ def train_for_date(T, df=None, snaps=None):
 # Evaluation for the report
 # --------------------------------------------------------------------------
 def reliability(y, p, bins=10):
-    """Average predicted vs real rate in equal size bins."""
+    """Mean predicted vs observed rate in equal-count bins."""
     q = pd.qcut(p, bins, duplicates="drop")
     t = pd.DataFrame({"y": y, "p": p, "bin": q}).groupby("bin", observed=True).mean()
     return t["p"].values, t["y"].values
@@ -160,7 +165,7 @@ def reliability(y, p, bins=10):
 
 def main():
     import matplotlib
-    matplotlib.use("Agg")                  # save figures to file, no window
+    matplotlib.use("Agg")                  # save figures to files (no window)
     import matplotlib.pyplot as plt
 
     RESULTS.mkdir(exist_ok=True)
@@ -174,14 +179,14 @@ def main():
 
     rows, curves = [], {}
 
-    # (a) booking time model, to show why snapshots are needed
+    # (a) booking-time model - shows why snapshots are needed
     bt_train = df[df["arrival_date"] < TEST_START]
     bt = make_model("hgb").fit(bt_train[dp.FEATURE_COLUMNS], bt_train["is_canceled"])
     p = bt.predict_proba(test[dp.FEATURE_COLUMNS])[:, 1]
     rows.append(("Booking-time model (for comparison)", roc_auc_score(y, p),
                  brier_score_loss(y, p), p.mean()))
 
-    # (b) three snapshot models, trained once on 2015-2016
+    # (b) three snapshot models, single fit on 2015-2016
     names = {"logreg": "Logistic regression", "rf": "Random forest", "hgb": "Gradient boosting"}
     for kind, name in names.items():
         m = make_model(kind).fit(train[MODEL_FEATURES], train["lost"])
@@ -189,7 +194,7 @@ def main():
         rows.append((f"Snapshot: {name}", roc_auc_score(y, p), brier_score_loss(y, p), p.mean()))
         curves[name] = roc_curve(y, p)[:2]
 
-    # (c) final way: retrain every month, weight recent weeks, recalibrate
+    # (c) final approach: retrained every month, recency weights, recalibrated
     raw_all, cal_all, idx_all = [], [], []
     for month in pd.date_range(TEST_START, test["T"].max(), freq="MS"):
         cm = CancelModel().fit(snaps, month)
@@ -213,27 +218,40 @@ def main():
     with pd.option_context("display.width", 140):
         print(table.round(3).to_string(index=False))
 
-    # Figure: ROC and reliability
-    fig, ax = plt.subplots(1, 2, figsize=(10, 4.2))
+    # Figure: ROC curves + reliability curve (same drawing as notebook 02)
+    fig, ax = plt.subplots(1, 2, figsize=(11, 4.4))
     for name, (fpr, tpr) in curves.items():
         ax[0].plot(fpr, tpr, label=name)
     fpr, tpr = roc_curve(y_roll, p_cal)[:2]
-    ax[0].plot(fpr, tpr, label="Final (monthly, calibrated)", lw=2.2)
+    ax[0].plot(fpr, tpr, lw=2.2, label="Final (monthly, calibrated)")
     ax[0].plot([0, 1], [0, 1], ls="--", c="grey", lw=0.8)
-    ax[0].set(xlabel="False positive rate", ylabel="True positive rate",
-              title="ROC curves on 2017 decision dates")
+    ax[0].set(xlabel="False positive rate", ylabel="True positive rate", title="ROC curves on 2017 decision dates")
     ax[0].legend(fontsize=8)
-    for p_, lab in ((p_raw, "Before recalibration"), (p_cal, "After recalibration")):
+    for p_, label in ((p_raw, "Before recalibration"), (p_cal, "After recalibration")):
         mp, obs = reliability(y_roll, p_)
-        ax[1].plot(mp, obs, marker="o", label=lab)
-    lim = max(0.3, float(np.max(p_raw)))
-    ax[1].plot([0, lim], [0, lim], ls="--", c="grey", lw=0.8)
-    ax[1].set(xlabel="Predicted probability of loss", ylabel="Observed share lost",
-              title="Reliability (2017)", xlim=(0, 0.3), ylim=(0, 0.3))
+        ax[1].plot(mp, obs, marker="o", label=label)
+    ax[1].plot([0, 0.3], [0, 0.3], ls="--", c="grey", lw=0.8)
+    ax[1].set(xlabel="Predicted probability of loss", ylabel="Observed share lost", title="Reliability (2017)",
+              xlim=(0, 0.3), ylim=(0, 0.3))
     ax[1].legend(fontsize=8)
     fig.tight_layout()
     fig.savefig(RESULTS / "fig_cancel_model.png", dpi=150)
-    print("Saved results/cancel_model_metrics.csv and results/fig_cancel_model.png")
+
+    # Figure: permutation importance (drop in AUC when one feature is shuffled), for the
+    # model of the last test month (August 2017) on a sample of that month's snapshots.
+    # Same calculation as notebook 02.
+    from sklearn.inspection import permutation_importance
+    sample = part.sample(min(4000, len(part)), random_state=0)
+    imp = permutation_importance(cm.model, sample[MODEL_FEATURES], sample["lost"],
+                                 scoring="roc_auc", n_repeats=3, random_state=0, n_jobs=-1)
+    importance = pd.Series(imp.importances_mean, index=MODEL_FEATURES).sort_values(ascending=False).head(10)
+    fig, ax = plt.subplots(figsize=(7, 4))
+    importance.sort_values().plot.barh(ax=ax, title="Top 10 features (drop in AUC when shuffled)")
+    fig.tight_layout()
+    fig.savefig(RESULTS / "fig_feature_importance.png", dpi=150)
+    print("Top features (drop in AUC):", importance.round(4).to_dict())
+    print("Saved results/cancel_model_metrics.csv, results/fig_cancel_model.png "
+          "and results/fig_feature_importance.png")
 
 
 if __name__ == "__main__":
