@@ -1,7 +1,7 @@
 """
 Step 5 - The three GAs, built with pymoo (CM4607 Part A).
 
-  * Binary GA (canonical GA, week 2): 14 genes x 6 bits = 84 bits, each gene
+  * Binary-coded GA (week 2): 14 genes x 6 bits = 84 bits, each gene
     decoded to an allowance 0..63. Two-point crossover, bit-flip mutation.
   * Real-coded GA (week 3): 14 real genes in [0, 63], rounded when evaluated.
     SBX crossover, polynomial mutation.
@@ -192,11 +192,14 @@ def baseline_policies(scen, risk_cap=sim.RISK_CAP, cap=sim.CAPACITY, walk_cost=s
         if r["p_walk"].max() <= risk_cap and r["mean_revenue"] > best_rev:
             best_o, best_rev = o, r["mean_revenue"]
     out[f"Best single allowance within risk cap ({best_o})"] = np.full(H, best_o)
-    # newsvendor-style rule, one night at a time: overbook up to the 75th percentile of
-    # arrival-day losses among bookings already held (critical ratio 1 / (1 + 1 + walk cost))
+    # newsvendor rule, one night at a time (critical fractile). One more booking on a night
+    # either fills a room left empty by a late loss (gain: the rate r) or, if there was no
+    # such loss, causes a walk (the walked guest pays nothing and gets walk_cost x r, so the
+    # net loss is walk_cost x r). Overbook while P(late losses < x) <= r / (r + walk_cost x r):
+    #   critical ratio = 1 / (1 + walk cost) = 1/3, i.e. the 33rd percentile of late losses.
     late_losses = scen.base_by_day[:, -1, :] - scen.base_show
-    ratio = 1.0 / (2.0 + walk_cost)
-    out["Per-night newsvendor rule"] = np.floor(np.quantile(late_losses, 1 - ratio, axis=0)).astype(int)
+    ratio = 1.0 / (1.0 + walk_cost)
+    out["Per-night newsvendor rule"] = np.floor(np.quantile(late_losses, ratio, axis=0)).astype(int)
     return out
 
 
