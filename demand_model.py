@@ -8,8 +8,8 @@ Question this model answers:
 For an arrival date that is k days after T, the new bookings are the ones
 with lead time < k (they are made after T).
 
-Three forecasts were compared on 2017 (retrained every month, like the
-cancellation model):
+Three forecasts were compared on 2017 (methods 2 and 3 retrained every
+month, like the cancellation model; method 1 uses 2015-2016 only):
   1. Seasonal average for the same weekday, month and k (2015-2016)
   2. Poisson gradient boosting (ML) with weekday, month, k, rooms held,
      and the recent level
@@ -25,7 +25,7 @@ they were later lost), plus when lost bookings free their rooms.
 Note: the data holds only bookings the hotel ACCEPTED, so this is a
 lower-bound estimate of true demand (requests the hotel refused are unseen).
 
-Run:  python demand_model.py   -> metrics in results/demand_model_metrics.csv
+Run:  python demand_model.py   -> results/demand_model_metrics.csv + fig_demand_forecast.png
 """
 
 from pathlib import Path
@@ -171,6 +171,22 @@ def main():
     print(f"New bookings in an arrival date's final 14 days (2017): {k14['y'].mean():.1f} on average")
     pool = booking_pool(df, TEST_START)
     print(f"Booking pool for the simulator: {len(pool):,} short-lead bookings, {pool['lost'].mean():.1%} lost")
+
+    # Figure: forecast vs actual for the full 14-day window (k = 14), weekly mean (same as notebook 03)
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    k14 = test["k"] == 14
+    weekly = pd.DataFrame({"Actual": test.loc[k14, "y"].values,
+                           "Seasonal average": p_seasonal[k14.values],
+                           "ML (Poisson GB)": p_ml[k14].values,
+                           "Recent level x weekday": p_recent[k14].values},
+                          index=test.loc[k14, "arrival_date"]).resample("W").mean()
+    ax = weekly.plot(figsize=(10, 4), style=["k-", "--", "--", "-"])
+    ax.set(title="New bookings in the last 14 days before arrival (2017, weekly mean)", ylabel="Bookings", xlabel="")
+    plt.tight_layout()
+    plt.savefig(RESULTS / "fig_demand_forecast.png", dpi=150)
+    print("Saved results/demand_model_metrics.csv and results/fig_demand_forecast.png")
 
 
 if __name__ == "__main__":
