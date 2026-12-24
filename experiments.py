@@ -13,8 +13,9 @@ Step 6 - Experiments for the report (CM4607 Part A, syllabus week 5).
 Every result is saved to results/ as a CSV (raw numbers) and a PNG (figure),
 and results/summary.txt collects the key numbers for the report.
 
-Run:  python experiments.py           (full, about 20-30 minutes on a laptop)
-      python experiments.py --quick   (small version to check it works)
+Run:  python experiments.py           (full, 15 minutes to over an hour on a laptop)
+      python experiments.py --quick   (small version to check it works; saved in
+                                       results/quick/ so the full results are kept)
 """
 
 import sys
@@ -37,6 +38,8 @@ from cancel_model import load_snapshots
 
 RESULTS = Path(__file__).parent / "results"
 QUICK = "--quick" in sys.argv
+if QUICK:
+    RESULTS = RESULTS / "quick"                # never overwrite the full results
 N_RUNS = 5 if QUICK else 30
 TUNE_RUNS = 2 if QUICK else 5
 N_JOBS = -1                                    # use all CPU cores
@@ -91,6 +94,8 @@ def e2_binary_vs_real(scen, best):
     final.to_csv(RESULTS / "e2_final_fitness.csv", index=False)
     curves = {k: np.array([r["curve"] for (kk, _), r in zip(jobs, out) if kk == k]) for k in ("binary", "real")}
     best_known = final["fitness"].max()
+    # "reaching the best known" = ending within EUR 1 of the best fitness found (one unit of the
+    # EUR 1 tie-break), so a run is not counted as failing over a tie-break-sized difference
     for k in ("binary", "real"):
         f = final.loc[final.encoding == k, "fitness"]
         c = curves[k]
@@ -137,15 +142,18 @@ def e3_baselines(scen, state, ga_policy, budget):
         for label, sc in (("search", scen), ("fresh", fresh)):
             f, r = sim.fitness(pol, sc)
             rows.append((name, label, r["mean_revenue"], r["mean_walks"], r["p_walk"].max(),
-                         int((r["p_walk"] > sim.RISK_CAP).sum()), f, str(np.asarray(pol).tolist())))
+                         int((r["p_walk"] > sim.RISK_CAP).sum()), r["p_any_walk"], f,
+                         str(np.asarray(pol).tolist())))
     t = pd.DataFrame(rows, columns=["policy", "scenarios", "mean_revenue", "mean_walked_room_nights",
-                                    "max_night_walk_risk", "nights_over_risk_cap", "fitness", "allowances"])
+                                    "max_night_walk_risk", "nights_over_risk_cap", "walk_risk_any_of_14_nights",
+                                    "fitness", "allowances"])
     t.to_csv(RESULTS / "e3_baselines.csv", index=False)
     base = t[(t.policy == "No overbooking") & (t.scenarios == "fresh")].mean_revenue.iloc[0]
     for _, r in t[t.scenarios == "fresh"].iterrows():
         note(f"  {r.policy}: revenue {r.mean_revenue:,.0f} ({r.mean_revenue - base:+,.0f} vs none), "
              f"walks {r.mean_walked_room_nights:.2f}, max risk {r.max_night_walk_risk:.1%}, "
-             f"nights over cap {r.nights_over_risk_cap}")
+             f"nights over cap {r.nights_over_risk_cap}, risk of a walk on any of the 14 nights "
+             f"{r.walk_risk_any_of_14_nights:.1%}")
     f = t[t.scenarios == "fresh"].copy()
     fig, ax = plt.subplots(1, 2, figsize=(11, 4.2))
     names = [n.replace(" (", "\n(") for n in f.policy]
@@ -176,11 +184,16 @@ def e4_nsga2(scen):
     k = opt.knee_point(bestf["revenue"], bestf["walks"])
     pts = pd.DataFrame({"revenue": bestf["revenue"], "walks": bestf["walks"],
                         "allowances": [str(p.tolist()) for p in bestf["policies"]]})
+    # "revenue" is the objective (revenue minus the EUR 1-per-allowance tie-break); add it back
+    pts["pure_revenue"] = pts["revenue"] + bestf["policies"].sum(axis=1) * sim.TIE_BREAK
     pts.to_csv(RESULTS / "e4_pareto_front.csv", index=False)
-    note(f"  Best front: {len(pts)} policies, extra revenue {pts.revenue.min() - r0:+,.0f} to "
-         f"{pts.revenue.max() - r0:+,.0f}, walks {pts.walks.min():.2f} to {pts.walks.max():.2f}")
-    note(f"  Knee point: extra revenue {pts.revenue[k] - r0:+,.0f}, walks {pts.walks[k]:.2f}, "
-         f"allowances {pts.allowances[k]}")
+    note(f"  Runs: {min(len(f['revenue']) for f in fronts)} to {max(len(f['revenue']) for f in fronts)} "
+         f"non-dominated policies per run")
+    note(f"  Best front: {len(pts)} policies, extra revenue (objective) {pts.revenue.min() - r0:+,.0f} to "
+         f"{pts.revenue.max() - r0:+,.0f}, pure revenue {pts.pure_revenue.min() - r0:+,.0f} to "
+         f"{pts.pure_revenue.max() - r0:+,.0f}, walks {pts.walks.min():.3f} to {pts.walks.max():.3f}")
+    note(f"  Knee point: extra revenue (objective) {pts.revenue[k] - r0:+,.0f}, pure revenue "
+         f"{pts.pure_revenue[k] - r0:+,.0f}, walks {pts.walks[k]:.3f}, allowances {pts.allowances[k]}")
     fig, ax = plt.subplots(figsize=(7, 4.4))
     for f in fronts:
         ax.scatter(f["walks"], f["revenue"] - r0, s=6, color="lightgrey")
@@ -194,9 +207,15 @@ def e4_nsga2(scen):
     fig.savefig(RESULTS / "fig_e4_pareto.png", dpi=150)
 
 
+def real_lost(df, T):
+    """How many future bookings held on date T were really lost (cancelled or no-show)."""
+    held = dp.on_the_books(df, T)
+    return int((held.loc[~held["in_house"], "outcome"] != "stayed").sum())
+
+
 def e5_backtest(df, snaps, best):
     note("E5 Backtest: policy chosen on date T, then replayed on what really happened")
-    rows = []
+    rows, calib = [], []
     for T in BACKTEST_DATES:
         state, scen = setup(df, snaps, T)
         ga = max((opt.run_ga(scen, "real", *best["real"][:1], 100, s, best["real"][1], best["real"][2])
@@ -208,14 +227,26 @@ def e5_backtest(df, snaps, best):
         for name, pol in pols.items():
             r = sim.evaluate(pol, real)
             rows.append((T, name, r["mean_revenue"], r["mean_walks"], int(np.sum(pol))))
-        note(f"  {T}: GA allowances {ga['policy'].tolist()}")
+        # calibration check on this date: losses the model expected vs losses that happened
+        expected = float(state.p_lost.sum())
+        actual = real_lost(df, T)
+        calib.append((T, expected, actual))
+        note(f"  {T}: GA allowances {ga['policy'].tolist()}; held bookings expected to be lost "
+             f"{expected:.0f}, actually lost {actual}")
     t = pd.DataFrame(rows, columns=["decision_date", "policy", "real_revenue", "real_walked_room_nights",
                                     "total_allowance"])
     t.to_csv(RESULTS / "e5_backtest.csv", index=False)
+    pd.DataFrame(calib, columns=["decision_date", "expected_losses", "actual_losses"]).to_csv(
+        RESULTS / "e5_calibration.csv", index=False)
     s = t.groupby("policy")[["real_revenue", "real_walked_room_nights"]].sum()
     for name, r in s.iterrows():
         note(f"  Total over {len(BACKTEST_DATES)} dates - {name}: revenue {r.real_revenue:,.0f}, "
              f"walked room-nights {r.real_walked_room_nights:.0f}")
+    e, a = sum(c[1] for c in calib), sum(c[2] for c in calib)
+    note(f"  Losses of held bookings over the {len(BACKTEST_DATES)} dates: expected {e:.0f}, "
+         f"actual {a} ({e / a - 1:+.0%})")
+    note("  Note: this replay cannot show walks - capacity is the highest occupancy in the data and")
+    note("  only bookings the hotel really accepted are replayed - so it measures revenue only.")
 
 
 def e6_sensitivity(df, snaps, best):
@@ -226,24 +257,31 @@ def e6_sensitivity(df, snaps, best):
     cases = ([("walk cost x rate", v, {"walk_cost": v}) for v in (1.5, 2.0, 3.0)]
              + [("risk cap", v, {"risk_cap": v}) for v in (0.02, 0.05, 0.10)]
              + [("capacity", v, {"cap": v}) for v in (221, 226, 231)])
+    def row(factor, value, policy, ev, ev0, risk_cap):
+        # also record the walk risk, so a case where even no overbooking breaks the cap is visible
+        return (factor, value, int(policy.sum()), ev["mean_revenue"] - ev0["mean_revenue"], ev["mean_walks"],
+                ev["p_walk"].max(), int((ev["p_walk"] > risk_cap).sum()), int((ev0["p_walk"] > risk_cap).sum()),
+                str(policy.tolist()))
+
     for factor, value, kw in cases:
         r = opt.run_ga(scen, "real", best["real"][0], 100, 7, best["real"][1], best["real"][2], **kw)
         ev = sim.evaluate(r["policy"], scen, kw.get("cap", sim.CAPACITY), kw.get("walk_cost", sim.WALK_COST))
         ev0 = sim.evaluate(np.zeros(dp.HORIZON, int), scen, kw.get("cap", sim.CAPACITY), kw.get("walk_cost", sim.WALK_COST))
-        rows.append((factor, value, int(r["policy"].sum()), ev["mean_revenue"] - ev0["mean_revenue"],
-                     ev["mean_walks"], str(r["policy"].tolist())))
+        rows.append(row(factor, value, r["policy"], ev, ev0, kw.get("risk_cap", sim.RISK_CAP)))
     for scale in (1.1, 1.2):
         sc = sim.draw_scenarios(state, 200, seed=1, demand_scale=scale)
         r = opt.run_ga(sc, "real", best["real"][0], 100, 7, best["real"][1], best["real"][2])
         ev, ev0 = sim.evaluate(r["policy"], sc), sim.evaluate(np.zeros(dp.HORIZON, int), sc)
-        rows.append(("demand x", scale, int(r["policy"].sum()), ev["mean_revenue"] - ev0["mean_revenue"],
-                     ev["mean_walks"], str(r["policy"].tolist())))
+        rows.append(row("demand x", scale, r["policy"], ev, ev0, sim.RISK_CAP))
     t = pd.DataFrame(rows, columns=["factor", "value", "total_allowance", "extra_revenue_vs_none",
-                                    "mean_walked_room_nights", "allowances"])
+                                    "mean_walked_room_nights", "max_night_walk_risk", "nights_over_risk_cap",
+                                    "nights_over_risk_cap_no_overbooking", "allowances"])
     t.to_csv(RESULTS / "e6_sensitivity.csv", index=False)
     for _, r in t.iterrows():
         note(f"  {r.factor} = {r.value}: total allowance {r.total_allowance}, extra revenue "
-             f"{r.extra_revenue_vs_none:+,.0f}, walks {r.mean_walked_room_nights:.2f}")
+             f"{r.extra_revenue_vs_none:+,.0f}, walks {r.mean_walked_room_nights:.2f}, "
+             f"max risk {r.max_night_walk_risk:.1%}, nights over cap {r.nights_over_risk_cap} "
+             f"(no overbooking: {r.nights_over_risk_cap_no_overbooking})")
 
 
 def e7_adaptive(df, snaps, best):
@@ -275,7 +313,7 @@ def e7_adaptive(df, snaps, best):
 
 def main():
     t0 = time.time()
-    RESULTS.mkdir(exist_ok=True)
+    RESULTS.mkdir(parents=True, exist_ok=True)
     df = dp.load_bookings()
     snaps = load_snapshots(df)
     note(f"Experiments {'(QUICK)' if QUICK else ''} - demo decision date {sim.DEMO_DATE.date()}")
@@ -290,7 +328,7 @@ def main():
     e6_sensitivity(df, snaps, best);            note(f"  [{time.time() - t0:.0f} s]")
     e7_adaptive(df, snaps, best);               note(f"  [{time.time() - t0:.0f} s]")
     (RESULTS / ("summary_quick.txt" if QUICK else "summary.txt")).write_text("\n".join(SUMMARY) + "\n")
-    print("Saved results/summary.txt")
+    print("Saved results/" + ("quick/summary_quick.txt" if QUICK else "summary.txt"))
 
 
 if __name__ == "__main__":
