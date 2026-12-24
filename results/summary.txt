@@ -1,51 +1,55 @@
 Experiments  - demo decision date 2017-07-12
 E1 Parameter tuning (50 generations, median of runs)
-  binary: best setting pop=100, crossover=0.7, mutation=1.0/L, median fitness 384,958
-  real: best setting pop=100, crossover=0.9, mutation=1.0/L, median fitness 384,937
-  [54 s]
+  binary: best setting pop=100, crossover=0.7, mutation=1.0/L, median fitness 384,672
+  real: best setting pop=100, crossover=0.9, mutation=1.0/L, median fitness 384,651
+  [53 s]
 E2 Binary vs real-coded GA (30 runs each, 100 generations)
-  binary: mean 384,946.9, std 49.5, best 384,964, worst 384,735; runs reaching the best known: 60%; median generations to reach it: 61.5
-  real: mean 384,964.3, std 0.0, best 384,964, worst 384,964; runs reaching the best known: 100%; median generations to reach it: 65.5
-  Wilcoxon rank-sum (Mann-Whitney U) p-value: 0.0001451
-  [206 s]
+  binary: mean 384,675.3, std 26.2, best 384,683, worst 384,544; runs reaching the best known: 77%; median generations to reach it: 64.0
+  real: mean 384,682.9, std 0.0, best 384,683, worst 384,683; runs reaching the best known: 100%; median generations to reach it: 62.5
+  Wilcoxon rank-sum (Mann-Whitney U) p-value: 0.002784
+  [229 s]
 E3 GA vs baselines (scored on the search scenarios and on 1,000 fresh ones)
-  No overbooking: revenue 384,228 (+0 vs none), walks 0.00, max risk 0.0%, nights over cap 0
-  Best single allowance within risk cap (0): revenue 384,228 (+0 vs none), walks 0.00, max risk 0.0%, nights over cap 0
-  Per-night newsvendor rule: revenue 385,081 (+853 vs none), walks 4.60, max risk 51.7%, nights over cap 7
-  Random search (same budget, best of runs): revenue 384,673 (+445 vs none), walks 3.43, max risk 54.0%, nights over cap 5
-  Genetic algorithm: revenue 384,806 (+578 vs none), walks 0.23, max risk 4.9%, nights over cap 0
-  [246 s]
+  No overbooking: revenue 383,989 (+0 vs none), walks 0.00, max risk 0.0%, nights over cap 0, risk of a walk on any of the 14 nights 0.0%
+  Best single allowance within risk cap (0): revenue 383,989 (+0 vs none), walks 0.00, max risk 0.0%, nights over cap 0, risk of a walk on any of the 14 nights 0.0%
+  Per-night newsvendor rule: revenue 385,065 (+1,075 vs none), walks 0.91, max risk 15.4%, nights over cap 6, risk of a walk on any of the 14 nights 44.6%
+  Random search (same budget, best of runs): revenue 384,455 (+466 vs none), walks 3.38, max risk 52.9%, nights over cap 5, risk of a walk on any of the 14 nights 72.9%
+  Genetic algorithm: revenue 384,574 (+585 vs none), walks 0.24, max risk 4.3%, nights over cap 0, risk of a walk on any of the 14 nights 16.4%
+  [281 s]
 E4 NSGA-II (30 runs, population 100, 150 generations)
-  Hypervolume: mean 140.81, std 0.10 (reference point: no-overbooking revenue, 0.34 walked room-nights)
-  Best front: 53 policies, extra revenue +36 to +554, walks 0.00 to 0.28
-  Knee point: extra revenue +429, walks 0.14, allowances [0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 1, 0]
-  [388 s]
+  Hypervolume: mean 113.16, std 0.08 (reference point: no-overbooking revenue, 0.26 walked room-nights)
+  Runs: 38 to 43 non-dominated policies per run
+  Best front: 42 policies, extra revenue (objective) +33 to +541, pure revenue +36 to +557, walks 0.000 to 0.240
+  Knee point: extra revenue (objective) +420, pure revenue +427, walks 0.080, allowances [0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 1, 0]
+  [422 s]
 E5 Backtest: policy chosen on date T, then replayed on what really happened
-  2017-03-22: GA allowances [0, 3, 2, 0, 6, 4, 0, 5, 3, 3, 0, 2, 3, 5]
-  2017-04-12: GA allowances [1, 3, 0, 5, 0, 0, 5, 3, 3, 2, 0, 2, 2, 0]
-  2017-05-17: GA allowances [1, 4, 1, 2, 4, 0, 0, 1, 2, 2, 0, 0, 0, 4]
-  2017-06-14: GA allowances [1, 0, 0, 0, 0, 4, 4, 3, 0, 2, 1, 1, 0, 2]
-  2017-07-12: GA allowances [0, 1, 0, 0, 1, 1, 1, 1, 2, 3, 3, 0, 2, 0]
-  2017-07-26: GA allowances [1, 0, 0, 0, 0, 0, 1, 0, 1, 0, 3, 1, 0, 1]
-  2017-08-02: GA allowances [0, 1, 0, 0, 0, 2, 1, 3, 1, 3, 0, 2, 3, 0]
-  2017-08-09: GA allowances [0, 0, 0, 0, 3, 2, 1, 1, 2, 0, 0, 1, 2, 1]
+  2017-03-22: GA allowances [0, 3, 2, 0, 7, 5, 0, 4, 3, 3, 0, 2, 4, 5]; held bookings expected to be lost 61, actually lost 40
+  2017-04-12: GA allowances [2, 4, 0, 5, 0, 0, 4, 3, 3, 2, 0, 2, 2, 0]; held bookings expected to be lost 58, actually lost 23
+  2017-05-17: GA allowances [1, 4, 2, 2, 4, 0, 0, 2, 1, 2, 0, 0, 0, 4]; held bookings expected to be lost 57, actually lost 53
+  2017-06-14: GA allowances [1, 0, 0, 0, 0, 7, 4, 4, 0, 3, 1, 1, 0, 3]; held bookings expected to be lost 50, actually lost 48
+  2017-07-12: GA allowances [0, 1, 0, 0, 1, 1, 1, 1, 3, 3, 3, 0, 2, 0]; held bookings expected to be lost 43, actually lost 35
+  2017-07-26: GA allowances [1, 0, 0, 0, 0, 0, 1, 0, 1, 0, 4, 2, 1, 1]; held bookings expected to be lost 30, actually lost 31
+  2017-08-02: GA allowances [0, 1, 0, 0, 0, 2, 0, 4, 0, 2, 0, 2, 3, 0]; held bookings expected to be lost 35, actually lost 42
+  2017-08-09: GA allowances [0, 0, 0, 0, 3, 2, 1, 1, 2, 0, 0, 1, 1, 1]; held bookings expected to be lost 29, actually lost 26
   Total over 8 dates - Accept every real booking (what the hotel did): revenue 3,093,246, walked room-nights 0
-  Total over 8 dates - Genetic algorithm: revenue 3,089,855, walked room-nights 0
+  Total over 8 dates - Genetic algorithm: revenue 3,089,824, walked room-nights 0
   Total over 8 dates - No overbooking: revenue 3,085,177, walked room-nights 0
-  [701 s]
+  Losses of held bookings over the 8 dates: expected 362, actual 298 (+21%)
+  Note: this replay cannot show walks - capacity is the highest occupancy in the data and
+  only bookings the hotel really accepted are replayed - so it measures revenue only.
+  [654 s]
 E6 Sensitivity (real-coded GA, demo date)
-  walk cost x rate = 1.5: total allowance 16, extra revenue +588, walks 0.29
-  walk cost x rate = 2.0: total allowance 15, extra revenue +569, walks 0.28
-  walk cost x rate = 3.0: total allowance 14, extra revenue +534, walks 0.28
-  risk cap = 0.02: total allowance 9, extra revenue +145, walks 0.07
-  risk cap = 0.05: total allowance 15, extra revenue +569, walks 0.28
-  risk cap = 0.1: total allowance 18, extra revenue +748, walks 0.48
-  capacity = 221.0: total allowance 13, extra revenue +410, walks 1.16
-  capacity = 226.0: total allowance 15, extra revenue +569, walks 0.28
-  capacity = 231.0: total allowance 16, extra revenue +372, walks 0.20
-  demand x = 1.1: total allowance 20, extra revenue +677, walks 0.33
-  demand x = 1.2: total allowance 17, extra revenue +595, walks 0.32
-  [784 s]
+  walk cost x rate = 1.5: total allowance 16, extra revenue +572, walks 0.24, max risk 4.5%, nights over cap 0 (no overbooking: 0)
+  walk cost x rate = 2.0: total allowance 16, extra revenue +557, walks 0.24, max risk 4.5%, nights over cap 0 (no overbooking: 0)
+  walk cost x rate = 3.0: total allowance 15, extra revenue +528, walks 0.23, max risk 4.5%, nights over cap 0 (no overbooking: 0)
+  risk cap = 0.02: total allowance 10, extra revenue +274, walks 0.09, max risk 2.0%, nights over cap 0 (no overbooking: 0)
+  risk cap = 0.05: total allowance 16, extra revenue +557, walks 0.24, max risk 4.5%, nights over cap 0 (no overbooking: 0)
+  risk cap = 0.1: total allowance 20, extra revenue +747, walks 0.53, max risk 9.5%, nights over cap 0 (no overbooking: 0)
+  capacity = 221.0: total allowance 13, extra revenue +448, walks 1.08, max risk 58.5%, nights over cap 1 (no overbooking: 1)
+  capacity = 226.0: total allowance 16, extra revenue +557, walks 0.24, max risk 4.5%, nights over cap 0 (no overbooking: 0)
+  capacity = 231.0: total allowance 16, extra revenue +433, walks 0.20, max risk 5.0%, nights over cap 0 (no overbooking: 0)
+  demand x = 1.1: total allowance 20, extra revenue +817, walks 0.33, max risk 5.0%, nights over cap 0 (no overbooking: 0)
+  demand x = 1.2: total allowance 19, extra revenue +724, walks 0.33, max risk 5.0%, nights over cap 0 (no overbooking: 0)
+  [729 s]
 E7 Adaptive re-planning: one decision per day for 7 days
   Saved the re-planning grid (7 decision dates)
-  [967 s]
+  [891 s]
