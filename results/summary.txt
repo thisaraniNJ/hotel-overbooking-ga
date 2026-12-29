@@ -7,20 +7,20 @@ E2 Binary vs real-coded GA (30 runs each, 100 generations)
   binary: mean 384,675.3, std 26.2, best 384,683, worst 384,544; runs reaching the best known: 77%; median generations to reach it: 64.0
   real: mean 384,682.9, std 0.0, best 384,683, worst 384,683; runs reaching the best known: 100%; median generations to reach it: 62.5
   Wilcoxon rank-sum (Mann-Whitney U) p-value: 0.002784
-  [229 s]
+  [123 s]
 E3 GA vs baselines (scored on the search scenarios and on 1,000 fresh ones)
   No overbooking: revenue 383,989 (+0 vs none), walks 0.00, max risk 0.0%, nights over cap 0, risk of a walk on any of the 14 nights 0.0%
   Best single allowance within risk cap (0): revenue 383,989 (+0 vs none), walks 0.00, max risk 0.0%, nights over cap 0, risk of a walk on any of the 14 nights 0.0%
   Per-night newsvendor rule: revenue 385,065 (+1,075 vs none), walks 0.91, max risk 15.4%, nights over cap 6, risk of a walk on any of the 14 nights 44.6%
   Random search (same budget, best of runs): revenue 384,455 (+466 vs none), walks 3.38, max risk 52.9%, nights over cap 5, risk of a walk on any of the 14 nights 72.9%
   Genetic algorithm: revenue 384,574 (+585 vs none), walks 0.24, max risk 4.3%, nights over cap 0, risk of a walk on any of the 14 nights 16.4%
-  [281 s]
+  [171 s]
 E4 NSGA-II (30 runs, population 100, 150 generations)
   Hypervolume: mean 113.16, std 0.08 (reference point: no-overbooking revenue, 0.26 walked room-nights)
   Runs: 38 to 43 non-dominated policies per run
   Best front: 42 policies, extra revenue (objective) +33 to +541, pure revenue +36 to +557, walks 0.000 to 0.240
   Knee point: extra revenue (objective) +420, pure revenue +427, walks 0.080, allowances [0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 1, 0]
-  [422 s]
+  [221 s]
 E5 Backtest: policy chosen on date T, then replayed on what really happened
   2017-03-22: GA allowances [0, 3, 2, 0, 7, 5, 0, 4, 3, 3, 0, 2, 4, 5]; held bookings expected to be lost 61, actually lost 40
   2017-04-12: GA allowances [2, 4, 0, 5, 0, 0, 4, 3, 3, 2, 0, 2, 2, 0]; held bookings expected to be lost 58, actually lost 23
@@ -36,7 +36,7 @@ E5 Backtest: policy chosen on date T, then replayed on what really happened
   Losses of held bookings over the 8 dates: expected 362, actual 298 (+21%)
   Note: this replay cannot show walks - capacity is the highest occupancy in the data and
   only bookings the hotel really accepted are replayed - so it measures revenue only.
-  [654 s]
+  [621 s]
 E6 Sensitivity (real-coded GA, demo date)
   walk cost x rate = 1.5: total allowance 16, extra revenue +572, walks 0.24, max risk 4.5%, nights over cap 0 (no overbooking: 0)
   walk cost x rate = 2.0: total allowance 16, extra revenue +557, walks 0.24, max risk 4.5%, nights over cap 0 (no overbooking: 0)
@@ -49,7 +49,7 @@ E6 Sensitivity (real-coded GA, demo date)
   capacity = 231.0: total allowance 16, extra revenue +433, walks 0.20, max risk 5.0%, nights over cap 0 (no overbooking: 0)
   demand x = 1.1: total allowance 20, extra revenue +817, walks 0.33, max risk 5.0%, nights over cap 0 (no overbooking: 0)
   demand x = 1.2: total allowance 19, extra revenue +724, walks 0.33, max risk 5.0%, nights over cap 0 (no overbooking: 0)
-  [729 s]
+  [787 s]
 E7 Adaptive re-planning: one decision per day for 7 days
   Saved the re-planning grid (7 decision dates)
-  [891 s]
+  [946 s]
